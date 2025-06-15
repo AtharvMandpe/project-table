@@ -1,0 +1,58 @@
+# Flutter/Dart/Pub related
+.dart_tool/
+.packages
+.buildlog/
+.pub/
+.melos_tool/
+
+# Flutter build output
+build/
+.generated/
+.flutter-plugins
+.flutter-plugins-dependencies
+.flutter-versions
+generated_plugin_registrant.dart
+
+# IDEs and editors
+.idea/
+*.iml
+.vscode/
+*.sublime-workspace
+*.sublime-project
+
+# OS and system files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Environment variables
+.env
+.env.*
+
+# Android specific
+android/.gradle/
+android/key.properties
+android/local.properties
+
+# iOS specific
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/App.framework
+ios/Flutter/Generated.xcconfig
+ios/Flutter/ephemeral/
+ios/Runner.xcworkspace/
+
+# Web specific
+web/.dart_tool/
+
+# macOS, Linux, Windows builds (if you're not using them, or you can remove these if you are)
+linux/
+macos/
+windows/
+
+# Exceptions — ensure assets are NOT ignored
+!assets/
+!assets/**
