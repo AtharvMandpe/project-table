@@ -265,6 +265,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 import 'cart_manager.dart';
+import 'order_history_manager.dart';
 
 class PlaceOrderPage extends StatefulWidget {
   final List<Map<String, dynamic>> orderDetails;
@@ -329,6 +330,10 @@ class _PlaceOrderPageState extends State<PlaceOrderPage> {
           isLoading = false;
           orderId = responseData['data']['_id']?.toString() ?? '123';
         });
+        
+        // Save order to history
+        await OrderHistoryManager().addOrderToHistory(widget.orderDetails, widget.paymentMethod);
+        
         widget.onClearCart();
       } else {
         setState(() {

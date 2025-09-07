@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'cart.dart';
 import 'detailMenu.dart';
 import 'cart_manager.dart';
+import 'order_history_manager.dart';
 import 'package:http/http.dart' as http;
 import 'dart:convert';
 
@@ -13,6 +14,9 @@ class MenuPage extends StatefulWidget {
 
 class _MenuPageState extends State<MenuPage> {
   String selectedCategory = "Salad";
+  bool isCallingWaiter = false;
+  List<Map<String, dynamic>> orderedFood = [];
+  bool isLoadingOrderHistory = true;
 
   List<Map<String, dynamic>> categories = [
     {'name': 'Salad', 'icon': Icons.local_dining},
@@ -57,10 +61,136 @@ class _MenuPageState extends State<MenuPage> {
     {'name': 'Mini Samosas ', 'image': 'assets/samosa.jpg', 'price': 8.99},
     {'name': 'Corn Chaat', 'image': 'assets/corn_chaat.jpg', 'price': 6.99},
   ];
+
+  // Today's Special Items
+  List<Map<String, dynamic>> todaysSpecial = [
+    {
+      'name': 'Chef\'s Special Pasta',
+      'image': 'assets/dish1.jpg',
+      'price': 16.99,
+      'originalPrice': 22.99,
+      'discount': '25% OFF',
+      'description': 'Handcrafted pasta with secret sauce'
+    },
+    {
+      'name': 'Truffle Pizza',
+      'image': 'assets/capsicum_pizza.jpg',
+      'price': 19.99,
+      'originalPrice': 24.99,
+      'discount': '20% OFF',
+      'description': 'Premium truffle oil and wild mushrooms'
+    },
+    {
+      'name': 'Lobster Roll',
+      'image': 'assets/cheese_sandwich.jpg',
+      'price': 28.99,
+      'originalPrice': 35.99,
+      'discount': '19% OFF',
+      'description': 'Fresh Maine lobster with butter sauce'
+    },
+    {
+      'name': 'Wagyu Burger',
+      'image': 'assets/cheese_burger.jpg',
+      'price': 32.99,
+      'originalPrice': 39.99,
+      'discount': '17% OFF',
+      'description': 'Premium Japanese Wagyu beef patty'
+    },
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOrderHistory();
+  }
+
+  Future<void> _loadOrderHistory() async {
+    try {
+      final history = await OrderHistoryManager().getOrderHistory();
+      setState(() {
+        orderedFood = _convertHistoryToOrderedFood(history);
+        isLoadingOrderHistory = false;
+      });
+    } catch (e) {
+      print('Error loading order history: $e');
+      setState(() {
+        isLoadingOrderHistory = false;
+      });
+    }
+  }
+
+  List<Map<String, dynamic>> _convertHistoryToOrderedFood(List<Map<String, dynamic>> history) {
+    List<Map<String, dynamic>> result = [];
+    
+    for (var order in history) {
+      final items = order['items'] as List<dynamic>? ?? [];
+      for (var item in items) {
+        result.add({
+          'name': item['name'] ?? 'Unknown Item',
+          'image': item['image'] ?? 'assets/dish1.jpg',
+          'price': item['price'] ?? 0.0,
+          'orderDate': order['orderDate'] ?? '',
+          'orderTime': order['orderTime'] ?? '',
+          'status': order['status'] ?? 'Delivered',
+          'quantity': item['quantity'] ?? 1,
+        });
+      }
+    }
+    
+    return result;
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Color(0xFFFAF3E0),
+      appBar: AppBar(
+        backgroundColor: Colors.brown,
+        title: Text(
+          'Menu',
+          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
+        actions: [
+          GestureDetector(
+            onTap: () {
+              Navigator.push(context, MaterialPageRoute(builder: (context) => CartPage()));
+            },
+            child: Container(
+              margin: EdgeInsets.only(right: 16),
+              child: Stack(
+                children: [
+                  Icon(Icons.shopping_cart, color: Colors.white, size: 28),
+                  if (CartManager().cartItems.isNotEmpty)
+                    Positioned(
+                      right: 0,
+                      top: 0,
+                      child: Container(
+                        padding: EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          color: Colors.red,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        constraints: BoxConstraints(
+                          minWidth: 16,
+                          minHeight: 16,
+                        ),
+                        child: Text(
+                          '${CartManager().cartItems.length}',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
       body: Row(
         children: [
           Expanded(
@@ -75,9 +205,13 @@ class _MenuPageState extends State<MenuPage> {
                     SizedBox(height: 10),
                     _buildHeader(),
                     SizedBox(height: 10),
+                    _buildOrderedFood(),
+                    SizedBox(height: 20),
                     _buildCategorySelector(),
                     SizedBox(height: 10),
                     _buildOptions(),
+                    SizedBox(height: 20),
+                    _buildTodaysSpecial(),
                     SizedBox(height: 20),
                     _buildSection('Popular Dishes', _buildPopularDishes(), true, 'Creamy Pasta'),
                     _buildSection('Main Courses', _buildMainCourseDishes(), true, 'Soulmate Sandwich'),
@@ -153,7 +287,10 @@ class _MenuPageState extends State<MenuPage> {
         SizedBox(width: 10),
         // Call Waiter Button
         ElevatedButton.icon(
-          onPressed: () async {
+          onPressed: isCallingWaiter ? null : () async {
+            setState(() {
+              isCallingWaiter = true;
+            });
             try {
               final response = await http.post(
                 Uri.parse('https://cafe-backend-45vn.onrender.com/api/waiter/request'),
@@ -163,6 +300,11 @@ class _MenuPageState extends State<MenuPage> {
                 body: jsonEncode({
                   'tableId': '5', // Default table ID
                 }),
+              ).timeout(
+                Duration(seconds: 10), // 10 second timeout
+                onTimeout: () {
+                  throw Exception('Request timeout - server is taking too long to respond');
+                },
               );
 
               if (response.statusCode == 200) {
@@ -185,11 +327,24 @@ class _MenuPageState extends State<MenuPage> {
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text('Error: $e')),
               );
+            } finally {
+              setState(() {
+                isCallingWaiter = false;
+              });
             }
           },
-          icon: Icon(Icons.room_service, color: Colors.white),
+          icon: isCallingWaiter 
+              ? SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                  ),
+                )
+              : Icon(Icons.room_service, color: Colors.white),
           label: Text(
-            'Call Waiter',
+            isCallingWaiter ? 'Calling...' : 'Call Waiter',
             style: TextStyle(color: Colors.white),
           ),
           style: ElevatedButton.styleFrom(
@@ -274,7 +429,7 @@ class _MenuPageState extends State<MenuPage> {
                   SizedBox(height: 10),
                   Text(dish['name'], style: TextStyle(fontWeight: FontWeight.bold)),
                   SizedBox(height: 5),
-                  Text('\$${dish['price']}', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
+                  Text('\Rs ${dish['price']}', style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
                 ],
               ),
             ),
@@ -397,6 +552,513 @@ class _MenuPageState extends State<MenuPage> {
           );
         }).toList(),
       ),
+    );
+  }
+
+    Widget _buildOrderedFood() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Header with ordered food styling
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.blue.shade400, Colors.indigo.shade400],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.blue.withOpacity(0.3),
+                blurRadius: 8,
+                spreadRadius: 2,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.history,
+                color: Colors.white,
+                size: 24,
+              ),
+              SizedBox(width: 8),
+              Text(
+                "📋 Your Order History",
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              Spacer(),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  "${orderedFood.length} Orders",
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+              SizedBox(width: 8),
+              GestureDetector(
+                onTap: () {
+                  setState(() {
+                    isLoadingOrderHistory = true;
+                  });
+                  _loadOrderHistory();
+                },
+                child: Container(
+                  padding: EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withOpacity(0.2),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    Icons.refresh,
+                    color: Colors.white,
+                    size: 20,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: 16),
+        
+        // Loading state
+        if (isLoadingOrderHistory)
+          Center(
+            child: Column(
+              children: [
+                CircularProgressIndicator(
+                  valueColor: AlwaysStoppedAnimation<Color>(Colors.blue),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Loading your order history...',
+                  style: TextStyle(
+                    color: Colors.grey[600],
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          )
+        // Empty state
+        else if (orderedFood.isEmpty)
+          Center(
+            child: Column(
+              children: [
+                Icon(
+                  Icons.history,
+                  size: 64,
+                  color: Colors.grey[400],
+                ),
+                SizedBox(height: 16),
+                Text(
+                  'No orders yet',
+                  style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.grey[600],
+                  ),
+                ),
+                SizedBox(height: 8),
+                Text(
+                  'Your order history will appear here',
+                  style: TextStyle(
+                    color: Colors.grey[500],
+                    fontSize: 14,
+                  ),
+                ),
+              ],
+            ),
+          )
+        // Ordered food items
+        else
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: orderedFood.map((item) {
+              return Container(
+                width: 260,
+                margin: EdgeInsets.only(right: 16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.grey.withOpacity(0.2),
+                      blurRadius: 8,
+                      spreadRadius: 2,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Image with status badge
+                    Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                          child: Image.asset(
+                            item['image'],
+                            width: double.infinity,
+                            height: 140,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        // Status badge
+                        Positioned(
+                          top: 12,
+                          right: 12,
+                          child: Container(
+                            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.green,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              item['status'],
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 10,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                        // Reorder button
+                        Positioned(
+                          bottom: 12,
+                          left: 12,
+                          child: ElevatedButton.icon(
+                            onPressed: () {
+                              // Reorder functionality
+                              CartManager().addToCart({
+                                'id': 'reorder_${item['name'].toLowerCase().replaceAll(' ', '_')}',
+                                'image': item['image'],
+                                'name': item['name'],
+                                'description': 'Previously ordered item',
+                                'price': item['price'],
+                                'quantity': item['quantity'],
+                                'confirmed': false,
+                              });
+                              
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text("${item['name']} added to cart for reorder!"),
+                                  backgroundColor: Colors.blue,
+                                ),
+                              );
+                            },
+                            icon: Icon(Icons.replay, size: 16, color: Colors.white),
+                            label: Text(
+                              "Reorder",
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: Colors.white,
+                              ),
+                            ),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: Colors.blue.shade600,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // Content
+                    Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item['name'],
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.brown.shade800,
+                            ),
+                          ),
+                          SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Icon(Icons.calendar_today, size: 14, color: Colors.grey[600]),
+                              SizedBox(width: 4),
+                              Text(
+                                "${item['orderDate']} at ${item['orderTime']}",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Icon(Icons.shopping_basket, size: 14, color: Colors.grey[600]),
+                              SizedBox(width: 4),
+                              Text(
+                                "Qty: ${item['quantity']}",
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey[600],
+                                ),
+                              ),
+                              Spacer(),
+                              Text(
+                                "₹${(item['price'] * item['quantity']).toStringAsFixed(2)}",
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.green,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildTodaysSpecial() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Header with special styling
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Colors.orange.shade400, Colors.red.shade400],
+              begin: Alignment.centerLeft,
+              end: Alignment.centerRight,
+            ),
+            borderRadius: BorderRadius.circular(12),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.orange.withOpacity(0.3),
+                blurRadius: 8,
+                spreadRadius: 2,
+                offset: Offset(0, 4),
+              ),
+            ],
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.local_fire_department,
+                color: Colors.white,
+                size: 24,
+              ),
+              SizedBox(width: 8),
+              Text(
+                "🔥 Today's Special",
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.white,
+                ),
+              ),
+              Spacer(),
+              Container(
+                padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.2),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  "Limited Time!",
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(height: 16),
+        // Special items grid
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: todaysSpecial.map((item) {
+              return Container(
+                width: 280,
+                margin: EdgeInsets.only(right: 16),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.grey.withOpacity(0.2),
+                      blurRadius: 8,
+                      spreadRadius: 2,
+                      offset: Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Image with discount badge
+                    Stack(
+                      children: [
+                        ClipRRect(
+                          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+                          child: Image.asset(
+                            item['image'],
+                            width: double.infinity,
+                            height: 160,
+                            fit: BoxFit.cover,
+                          ),
+                        ),
+                        // Discount badge
+                        Positioned(
+                          top: 12,
+                          right: 12,
+                          child: Container(
+                            padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: Colors.red,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              item['discount'],
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    // Content
+                    Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item['name'],
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.bold,
+                              color: Colors.brown.shade800,
+                            ),
+                          ),
+                          SizedBox(height: 4),
+                          Text(
+                            item['description'],
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: Colors.grey[600],
+                            ),
+                          ),
+                          SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Text(
+                                "₹${item['price']}",
+                                style: TextStyle(
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.green,
+                                ),
+                              ),
+                              SizedBox(width: 8),
+                              Text(
+                                "₹${item['originalPrice']}",
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  color: Colors.grey[500],
+                                  decoration: TextDecoration.lineThrough,
+                                ),
+                              ),
+                            ],
+                          ),
+                          SizedBox(height: 12),
+                                                      SizedBox(
+                              width: double.infinity,
+                              child: ElevatedButton(
+                                onPressed: () {
+                                  // Add to cart functionality
+                                  CartManager().addToCart({
+                                    'id': 'special_${item['name'].toLowerCase().replaceAll(' ', '_')}',
+                                    'image': item['image'],
+                                    'name': item['name'],
+                                    'description': item['description'],
+                                    'price': item['price'],
+                                    'quantity': 1,
+                                    'confirmed': false,
+                                  });
+                                  
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text("${item['name']} added to cart!"),
+                                      backgroundColor: Colors.green,
+                                    ),
+                                  );
+                                },
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.orange.shade600,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                  ),
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                ),
+                                child: Text(
+                                  "Add to Cart",
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+      ],
     );
   }
 
